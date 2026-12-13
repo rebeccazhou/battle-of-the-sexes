@@ -1098,7 +1098,7 @@ function route() {
   const h = location.hash.replace("#", "");
   const locked = ["host", "sandbox", "judge", "sandbox-judge"].includes(h) && !hostUnlocked();
   if (locked) renderLock(route);
-  else if (h === "build") renderBuild(); else if (h === "host" || h === "sandbox") hostInit(); else if (h === "practice") practiceInit(); else if (h === "judge" || h === "sandbox-judge") renderJudge(h === "sandbox-judge"); else renderHome();
+  else if (h === "build") renderBuild(); else if (h === "host" || h === "sandbox") hostInit(); else if (h === "practice") practiceInit(); else if (h.startsWith("preview-")) { const k = h.slice(8); hostUnlocked() ? previewInit(k) : renderLock(() => previewInit(k)); } else if (h === "judge" || h === "sandbox-judge") renderJudge(h === "sandbox-judge"); else renderHome();
 }
 window.addEventListener("hashchange", route);
 let resizeT; window.addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(() => { if (G && !T && typeof isHost === "function" && isHost()) renderBoard(); }, 150); });
@@ -1828,6 +1828,18 @@ function renderBoard() {
   pushState();
 }
 
+// Host-only: #preview-film-focus plays every picture in that one category, unscored (category name in lowercase, dashes for spaces)
+const isPracticeLink = () => location.hash === "#practice" || location.hash.startsWith("#preview-");
+const slugOf = n => String(n).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+async function previewInit(key) {
+  app.innerHTML = `<div class="wrap"><div class="card"><p style="margin:0;text-align:center">Loading the preview…</p></div></div>`;
+  try {
+    const cat = (await api("floor_categories?order=created_at")).find(c => slugOf(c.name) === key || c.id === key); if (!cat) throw 0;
+    cat.items = await api(`floor_items?category_id=eq.${cat.id}`); if (!cat.items.length) throw 0;
+    G = G || { cats: [], cfg: Object.assign({}, DEF), own: {}, up: "girls" };
+    startTurn(cat, { practice: true, secs: Math.max(60, cat.items.length * 6) });
+  } catch { app.innerHTML = `<div class="wrap stack"><a href="#" class="backlink">&larr; Stage Home</a><div class="card"><p style="margin:0">No category called “${esc(key)}” with pictures.</p></div></div>`; }
+}
 async function practiceInit() {
   app.innerHTML = `<div class="wrap"><div class="card"><p style="margin:0;text-align:center">Loading the practice round…</p></div></div>`;
   try {
@@ -1947,7 +1959,7 @@ window.addEventListener("keydown", e => {
   if (k === " " || k === "enter") { e.preventDefault(); judgeSend(ph === "ready" ? "start" : ph === "done" ? "continue" : "correct"); }
   else if (k === "p") { e.preventDefault(); judgeSend("pass"); }
 });
-function leave() { if (stopLoop) { stopLoop(); stopLoop = null; } if (location.hash === "#practice") { T = null; location.hash = ""; } else renderBoard(); }
+function leave() { if (stopLoop) { stopLoop(); stopLoop = null; } if (isPracticeLink()) { T = null; location.hash = ""; } else renderBoard(); }
 function setAnswer() { pushState(); }
 
 /* sounds */
@@ -1961,7 +1973,7 @@ const fmt = s => String(Math.max(0, Math.ceil(s)));
 /* ----- solo turn ----- */
 function startTurn(cat, opt = {}) {
   const items = shuffle(cat.items); preload(items);
-  const team = opt.practice ? (location.hash === "#practice" ? (B.team || "wild") : G.up) : cat.team === "wild" ? teamUp() : other(cat.team);
+  const team = opt.practice ? (isPracticeLink() ? (B.team || "wild") : G.up) : cat.team === "wild" ? teamUp() : other(cat.team);
   T = { kind: "solo", cat, team, practice: !!opt.practice, items, i: -1, correct: 0, time: opt.secs || (opt.practice ? 30 : G.cfg.clock), phase: "ready", hold: 0, lastSec: null };
   T.secs = T.time;
   T.player = opt.practice ? "" : opt.player || "";
@@ -1992,7 +2004,7 @@ function show() {
       : `<div class="msg"><div class="big-em">⚡</div><h2>Tiebreak Duel</h2><p>One player from each team. Your clock runs only on your turn—nail it to pass the pressure.<br><b>${TEAM[T.active]} goes first.</b></p><div class="tap-pill">Tap or Press Space to Start</div></div>`;
     setAnswer("Press Space to start");
   } else if (T.phase === "done") {
-    box.innerHTML = `<div class="msg ${T.winner}"><div class="big-em">🏆</div><h2>${T.winner && SYM[T.winner] && !T.headline.includes(SYM[T.winner]) ? SYM[T.winner] + " " : ""}${esc(T.headline)}</h2><p>${esc(T.detail)}</p><div class="tap-pill">${T.practice && location.hash === "#practice" ? "Back to Stage Home" : "Back to the Board"}</div></div>`; setAnswer("");
+    box.innerHTML = `<div class="msg ${T.winner}"><div class="big-em">🏆</div><h2>${T.winner && SYM[T.winner] && !T.headline.includes(SYM[T.winner]) ? SYM[T.winner] + " " : ""}${esc(T.headline)}</h2><p>${esc(T.detail)}</p><div class="tap-pill">${T.practice && isPracticeLink() ? "Back to Stage Home" : "Back to the Board"}</div></div>`; setAnswer("");
   } else {
     box.innerHTML = `<img src="${esc(it.image_url)}" alt="">` + (T.phase === "flash" || T.phase === "pass" ? `<div class="ans">${esc(it.answer)}</div>` : ""); setAnswer(it.answer);
   }
@@ -2058,7 +2070,7 @@ function endDuel(winner, why) {
 
 /* ----- keys ----- */
 function onKey(e) {
-  if (!T || (!isHost() && location.hash !== "#practice")) return;
+  if (!T || (!isHost() && !isPracticeLink())) return;
   const k = e.key.toLowerCase();
   if (k === "escape") { if (T.practice || T.phase === "done" || T.phase === "ready" || confirm("Leave this round without scoring it?")) { leave(); } return; }
   const yes = k === " " || k === "enter" || k === "arrowright", no = k === "p" || k === "arrowdown";
